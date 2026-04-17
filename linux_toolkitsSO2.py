@@ -3,14 +3,24 @@ from tkinter import *
 from tkinter import ttk
 from tkinter import font
 from tkinter import messagebox
+from tkinter import simpledialog
 import subprocess
 import os
 import time
+from pathlib import Path
 from tkinter import scrolledtext
+
+
+BASE_DIR = Path(__file__).resolve().parent
+HOME_DIR = Path.home()
+BACKUP_SCRIPT = BASE_DIR / "RespaldoData.sh"
+BACKUP_DIR = HOME_DIR / "DATADB"
+AT_SCRIPT = HOME_DIR / "script_at.sh"
+DISK_BACKUP_SCRIPT = BASE_DIR / "scripts" / "backup_disk.sh"
 
 # crear ventana
 v0=Tk()
-v0.title("Linux Toolkits SO2")
+v0.title("HERRAMIENTAS DE BACKUP")
 v0.geometry("800x600+300+200")
 
 #Zona de Funciones
@@ -32,16 +42,20 @@ def save_cron():
                 its="*"
                 tab=" "
                 user="root"
-                path1="/home/cubillax/RespaldoData.sh"
+                path1=str(BACKUP_SCRIPT)
 
                 os.system("sudo chmod -R 777 /etc/cron.d/task1")
                 
                 cadena1=(str(mi)+''+str(tab)+''+str(hi)+''+str(tab)+''+str(dia)+''+str(tab)+''+str(mes)+''+str(tab)+''+str(its)+''+str(tab)+''+str(user)+''+str(tab)+''+str(path1))
                 time.sleep(1)
-                pf=open("/etc/cron.d/task1","w")
-                pf.write(cadena1)
-                pf.write("\n")
-                pf.close()
+                try:
+                             pf=open("/etc/cron.d/task1","w")
+                             pf.write(cadena1)
+                             pf.write("\n")
+                             pf.close()
+                except PermissionError:
+                             messagebox.showwarning("ERROR", message="Sin permisos para escribir /etc/cron.d/task1")
+                             return
 
                 time.sleep(0.1)
 
@@ -56,10 +70,9 @@ def save_cron():
 def save_at():
               a=str(at.get())
               enc="#!/bin/bash"
-              comando="echo /home/cubillax/RespaldoData.sh | at "
-              cs="'"
+              comando=f"echo {BACKUP_SCRIPT} | at "
               cadena_at=(str(comando)+''+str(a))
-              pf_at=open("/home/cubillax/script_at.sh","w")
+              pf_at=open(AT_SCRIPT,"w")
               pf_at.write(enc)
               pf_at.write("\n")
               pf_at.write(cadena_at)
@@ -68,7 +81,7 @@ def save_at():
 
               time.sleep(0.1)
 
-              os.system("sudo /./home/cubillax/script_at.sh &")
+              os.system(f"bash {AT_SCRIPT} &")
               messagebox.showinfo("INFO",message="Tiempo AT Programado")
                                 
             
@@ -114,17 +127,65 @@ def cron():
 
 def crear_bk():
                print("Creando Backup...")
-               os.system("sudo /./home/cubillax/RespaldoData.sh &")
-               messagebox.showinfo("INFO",message="Backup creado con Exito")
+               if not BACKUP_SCRIPT.exists():
+                              messagebox.showwarning("ERROR", message=f"No existe el script: {BACKUP_SCRIPT}")
+                              return
+               result = subprocess.run(
+                              ["bash", str(BACKUP_SCRIPT)],
+                              capture_output=True,
+                              text=True,
+                              check=False,
+               )
+
+               salida = (result.stdout or "") + (result.stderr or "")
+               if result.returncode == 0:
+                              messagebox.showinfo("INFO", message="Backup creado con Exito")
+               else:
+                              messagebox.showwarning("ERROR", message=salida.strip() or "Error al crear backup")
                
 
 def listar_bk():
                 print("Listar Backups...")
-                os.system("sudo ls -l /home/cubillax/DATADB > /home/cubillax/DATADB/listadoDB.txt")
-                valor2=subprocess.check_output("cat /home/cubillax/DATADB/listadoDB.txt",shell=True)
+                BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+                listado = BACKUP_DIR / "listadoDB.txt"
+                os.system(f"ls -l {BACKUP_DIR} > {listado}")
+                valor2=subprocess.check_output(f"cat {listado}",shell=True)
                 area2=scrolledtext.ScrolledText(v0,width=80,height=10)
                 area2.place(x=10,y=200)
                 area2.insert(END,valor2)
+
+
+def crear_bk_disco():
+               print("Creando Backup en Disco...")
+
+               if not DISK_BACKUP_SCRIPT.exists():
+                              messagebox.showwarning("ERROR", message=f"No existe el script: {DISK_BACKUP_SCRIPT}")
+                              return
+
+               device = simpledialog.askstring("Backup Disco", "Dispositivo (ej: /dev/sdb1):", parent=v0)
+               if not device:
+                              return
+
+               mount_point = simpledialog.askstring("Backup Disco", "Punto de montaje (ej: /backup):", initialvalue="/backup", parent=v0)
+               if not mount_point:
+                              return
+
+               source_dir = simpledialog.askstring("Backup Disco", "Directorio origen (ej: /datos):", initialvalue=str(BACKUP_DIR), parent=v0)
+               if not source_dir:
+                              return
+
+               result = subprocess.run(
+                              ["bash", str(DISK_BACKUP_SCRIPT), device, mount_point, source_dir],
+                              capture_output=True,
+                              text=True,
+                              check=False,
+               )
+
+               salida = (result.stdout or "") + (result.stderr or "")
+               if result.returncode == 0:
+                              messagebox.showinfo("INFO", message="Backup en disco completado")
+               else:
+                              messagebox.showwarning("ERROR", message=salida.strip() or "Error al ejecutar backup de disco")
             
 # fuentes
 text1=font.Font(family="Arial",size=25)
@@ -137,6 +198,7 @@ btn_cron=Button(v0,text="Servicio_Cron",bg="black",fg="white",width=12,height=1,
 btn_cron.place(x=10,y=50)
 btn_bk=Button(v0,text="Crear BK",bg="black",fg="white",font=("Arial",18,"bold"),command=crear_bk).place(x=210,y=50)
 btn_ls=Button(v0,text="Listar BK",bg="black",fg="white",font=("Arial",18,"bold"),command=listar_bk).place(x=360,y=50)     
+btn_bkd=Button(v0,text="BK Disco",bg="#1f7a1f",fg="white",font=("Arial",18,"bold"),command=crear_bk_disco).place(x=510,y=50)
 
 
 
